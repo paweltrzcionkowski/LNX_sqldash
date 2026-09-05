@@ -20,6 +20,6 @@
 
 1. Pobierz kod projektu (kliknij zielony przycisk **Code** -> **Download ZIP** następnie rozpakuj go).
 2. Wrzuć pliki na swój serwer lokalny lub produkcyjny (np. do katalogu `var/www/html` lub `htdocs`).
-3. Skonfiguruj połączenie z bazą w pliku konfiguracyjnym *(tutaj możesz dopisać nazwę pliku, np. config.php)*.
-4. Odpal aplikację w przeglądarce i zarządzaj bazami jak człowiek.
+3. Odpal aplikację w przeglądarce - zostaniesz przekierowany na stronę logowania, gdzie podajesz adres serwera bazy danych, użytkownika i hasło (dane trafiają do cookie przeglądarki, nie do pliku na serwerze).
+4. Zarządzaj bazami jak człowiek. Przycisk "Opuść bazę danych" na każdej podstronie czyści cookie i wraca do logowania.
    **LNX_sqlDash** webowy, lekki panel zarządzania bazami danych SQL inspirowany phpMyAdminem. Przeglądaj, edytuj i zarządzaj danymi bez bólu głowy.

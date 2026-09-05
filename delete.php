@@ -1,21 +1,29 @@
 <?php
+require_once 'conn_config.php';
+require_login();
+
 $database = $_POST['db_name'] ?? '';
 $table = $_POST['table'] ?? '';
 $id = $_POST['id'] ?? '';
 $col = $_POST['col'] ?? '';
 
-require_once 'conn_config.php';
 $conn = get_db_connection($database);
-$sql = "DELETE FROM $table WHERE $col = '$id'";
+$safe_table = str_replace('`', '', $table);
+$safe_col = str_replace('`', '', $col);
 
-if (mysqli_query($conn, $sql)) {
+try {
+    $stmt = $conn->prepare("DELETE FROM `$safe_table` WHERE `$safe_col` = ?");
+    $stmt->execute([$id]);
+
     // Automatyczny powrót przez POST
     echo "<form id='back' action='table_view.php' method='POST'>
-            <input type='hidden' name='db_name' value='$database'>
-            <input type='hidden' name='table' value='$table'>
+            <input type='hidden' name='db_name' value='" . htmlspecialchars($database) . "'>
+            <input type='hidden' name='table' value='" . htmlspecialchars($table) . "'>
           </form>
           <script>document.getElementById('back').submit();</script>";
-} else {
-    echo "Błąd: " . mysqli_error($conn);
+} catch (PDOException $e) {
+    echo "Błąd: " . htmlspecialchars($e->getMessage());
 }
+
+$conn = null;
 ?>

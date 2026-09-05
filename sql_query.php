@@ -1,3 +1,14 @@
+<?php
+require_once 'conn_config.php';
+require_login();
+
+$database = $_POST['db_name'] ?? $_GET['db'] ?? '';
+$sql_query = $_POST['sql_query'] ?? '';
+
+if (empty($database)) {
+    die("Błąd: Nie wybrano bazy danych. Wróć do <a href='index.php'>strony głównej</a>.");
+}
+?>
 <!DOCTYPE html>
 <html lang="pl">
 
@@ -65,24 +76,20 @@
 </head>
 
 <body>
-    <?php
-    require_once 'conn_config.php'; //
-    $database = $_POST['db_name'] ?? $_GET['db'] ?? ''; //
-    $sql_query = $_POST['sql_query'] ?? ''; //
-
-    if (empty($database)) { //
-        die("Błąd: Nie wybrano bazy danych. Wróć do <a href='index.php'>strony głównej</a>."); //
-    }
-    ?>
+    <div style="text-align:center; margin-bottom:15px;">
+        <form action="logout.php" method="POST" style="display:inline;">
+            <button type="submit">Opuść bazę danych</button>
+        </form>
+    </div>
 
     <h1>LNX_sqlDash | Panel SQL</h1>
     <h2>Wykonaj własne zapytanie SQL w bazie: <?php echo htmlspecialchars($database); ?></h2>
 <form method="POST" action="sql_query.php" id="sql_form">
         <input type="hidden" name="db_name" value="<?php echo htmlspecialchars($database); ?>">
         <input type="hidden" name="sql_query" id="sql_query_hidden" value="">
-        
+
         <div id="sql_editor_container"></div>
-        
+
         <div class="button-group">
             <button type="submit" style="background-color: #4CAF50; color: white; padding: 10px 20px; border: none; cursor: pointer;">Wykonaj zapytanie</button>
             <button type="button" id="reset_btn" style="background-color: #f44336; color: white; padding: 10px 20px; border: none; cursor: pointer;">Resetuj</button>
@@ -90,56 +97,51 @@
     </form>
 
     <?php
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($sql_query)) { //
-        $conn = get_db_connection($database); //
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($sql_query)) {
+        $conn = get_db_connection($database);
 
-        if (!$conn) { //
-            die("Połączenie z bazą '$database' nie powiodło się: " . mysqli_connect_error()); //
-        }
+        $executed_query = rtrim(trim($sql_query), ';');
 
-        $executed_query = rtrim(trim($sql_query), ';'); //
-        $result = mysqli_query($conn, $executed_query); //
+        try {
+            $stmt = $conn->query($executed_query);
 
-        if ($result === false) { //
-            echo "<p style='color:red;'>Błąd zapytania: " . mysqli_error($conn) . "</p>"; //
-        } elseif ($result === true) { //
-            echo "<p style='color:green;'>Zapytanie wykonane pomyślnie.</p>"; //
-        } else { //
-            echo "<h3>Wyniki zapytania:</h3>"; //
-            echo "<table border='1'><tr>"; //
+            if ($stmt->columnCount() > 0) {
+                echo "<h3>Wyniki zapytania:</h3>";
+                echo "<table border='1'><tr>";
 
-            while ($field_info = mysqli_fetch_field($result)) { //
-                echo "<th>" . htmlspecialchars($field_info->name) . "</th>"; //
-            }
-            echo "</tr>"; //
-
-            while ($row = mysqli_fetch_assoc($result)) { //
-                echo "<tr>"; //
-                foreach ($row as $cell) { //
-                    echo "<td>" . htmlspecialchars($cell ?? '') . "</td>"; //
+                for ($i = 0; $i < $stmt->columnCount(); $i++) {
+                    $meta = $stmt->getColumnMeta($i);
+                    echo "<th>" . htmlspecialchars($meta['name']) . "</th>";
                 }
-                echo "</tr>"; //
-            }
-            echo "</table>"; //
+                echo "</tr>";
 
-            mysqli_free_result($result); //
+                foreach ($stmt as $row) {
+                    echo "<tr>";
+                    foreach ($row as $cell) {
+                        echo "<td>" . htmlspecialchars($cell ?? '') . "</td>";
+                    }
+                    echo "</tr>";
+                }
+                echo "</table>";
+            } else {
+                echo "<p style='color:green;'>Zapytanie wykonane pomyślnie.</p>";
+            }
+        } catch (PDOException $e) {
+            echo "<p style='color:red;'>Błąd zapytania: " . htmlspecialchars($e->getMessage()) . "</p>";
         }
 
-        mysqli_close($conn); //
+        $conn = null;
     }
     ?>
 
     <br>
-    <form action="db_view.php" method="POST" style="display:inline;"> <input type="hidden" name="db_name" value="<?php echo htmlspecialchars($database); ?>"> <button type="submit">Wróć do widoku bazy</button> </form>
+    <form action='db_view.php' method='POST' style='display:inline;'> <input type='hidden' name='db_name' value="<?php echo htmlspecialchars($database); ?>"> <button type='submit'>Wróć do widoku bazy</button> </form>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/codemirror.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/sql/sql.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/addon/hint/show-hint.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/addon/hint/sql-hint.min.js"></script>
 
     <script src="sql_script.js"></script>
-</body>
-
-</html>
 </body>
 
 </html>
