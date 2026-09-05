@@ -22,4 +22,4 @@
 2. Wrzuć pliki na swój serwer lokalny lub produkcyjny (np. do katalogu `var/www/html` lub `htdocs`).
 3. Skonfiguruj połączenie z bazą w pliku konfiguracyjnym *(tutaj możesz dopisać nazwę pliku, np. config.php)*.
 4. Odpal aplikację w przeglądarce i zarządzaj bazami jak człowiek.
-**zNX_sqlDash** webowy, lekki panel zarządzania bazami danych SQL inspirowany phpMyAdminem. Przeglądaj, edytuj i zarządzaj danymi bez bólu głowy.
+   **LNX_sqlDash** webowy, lekki panel zarządzania bazami danych SQL inspirowany phpMyAdminem. Przeglądaj, edytuj i zarządzaj danymi bez bólu głowy.
