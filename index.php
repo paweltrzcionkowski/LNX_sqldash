@@ -4,11 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="favicon.png" type="image/png">
-    <title>ZSTU_sqlDash | Menedżer Baz Danych</title>
+    <title>LNX_sqlDash | Menedżer Baz Danych</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <h1>ZSTU_sqlDash | Menedżer Baz Danych</h1>
+    <h1>LNX_sqlDash | Menedżer Baz Danych</h1>
     <p>Wybierz bazę danych z listy: </p>
     
     <form action="db_view.php" method="POST">
@@ -34,7 +34,7 @@
     <div id="changelogModal" class="modal">
         <div class="modal-content">
             <span class="close-modal">&times;</span>
-            <h2>ZSTU_sqlDash v.0.0.2</h2>
+            <h2>LNX_sqlDash v.0.0.2</h2>
             <h3>Dziennik zmian:</h3>
             <ul>
                 <li>Poprawiono błąd powodujący, że pole ENUM traktowane jest jako zwykłe pole tekstowe</li>

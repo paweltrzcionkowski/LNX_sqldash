@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="favicon.png" type="image/png">
-    <title>ZSTU_sqlDash | Widok tabeli</title>
+    <title>LNX_sqlDash | Widok tabeli</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>

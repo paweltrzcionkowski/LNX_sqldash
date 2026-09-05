@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="favicon.png" type="image/png">
-    <title>ZSTU_sqlDash | Panel SQL</title>
+    <title>LNX_sqlDash | Panel SQL</title>
     <link rel="stylesheet" href="style.css">
 
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/codemirror.min.css">
@@ -75,7 +75,7 @@
     }
     ?>
 
-    <h1>ZSTU_sqlDash | Panel SQL</h1>
+    <h1>LNX_sqlDash | Panel SQL</h1>
     <h2>Wykonaj własne zapytanie SQL w bazie: <?php echo htmlspecialchars($database); ?></h2>
 <form method="POST" action="sql_query.php" id="sql_form">
         <input type="hidden" name="db_name" value="<?php echo htmlspecialchars($database); ?>">
