@@ -1,29 +1,32 @@
 <?php
 require_once 'conn_config.php';
+require_once 'rows.php';
 require_login();
+csrf_check();
 
 $database = $_POST['db_name'] ?? '';
 $table = $_POST['table'] ?? '';
-$id = $_POST['id'] ?? '';
-$col = $_POST['col'] ?? '';
 
 $conn = get_db_connection($database);
-$safe_table = str_replace('`', '', $table);
-$safe_col = str_replace('`', '', $col);
 
 try {
-    $stmt = $conn->prepare("DELETE FROM `$safe_table` WHERE `$safe_col` = ?");
-    $stmt->execute([$id]);
+    $columns = table_columns($conn, $table);
+    $keys = key_columns($conn, $table, $columns);
+    $where = row_where($_POST['row'] ?? '', $columns, $keys);
 
-    // Automatyczny powrót przez POST
-    echo "<form id='back' action='table_view.php' method='POST'>
-            <input type='hidden' name='db_name' value='" . htmlspecialchars($database) . "'>
-            <input type='hidden' name='table' value='" . htmlspecialchars($table) . "'>
-          </form>
-          <script>document.getElementById('back').submit();</script>";
+    if (!$where) {
+        die("Błąd: nieprawidłowe wskazanie rekordu. <a href='index.php'>Wróć</a>");
+    }
+
+    // LIMIT 1: przy identycznych duplikatach znika tylko jeden
+    $stmt = run($conn, "DELETE FROM " . qi($table) . " WHERE {$where[0]} LIMIT 1", $where[1]);
+
+    if ($stmt->rowCount() === 0) {
+        die("Nie usunięto: rekord został w międzyczasie zmieniony lub usunięty. <a href='index.php'>Wróć</a>");
+    }
+    back_to_table($database, $table);
 } catch (PDOException $e) {
-    echo "Błąd: " . htmlspecialchars($e->getMessage());
+    echo "Błąd: " . h($e->getMessage());
 }
 
 $conn = null;
-?>

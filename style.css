@@ -324,3 +324,81 @@ form#sql_form.button-group {
     justify-content: center;
     gap: 10px;
 }
+/* --- UKŁAD Z BOCZNYM PANELEM --- */
+body.has-sidebar { margin: 0; }
+.app { display: flex; align-items: flex-start; min-height: 100vh; }
+.content { flex: 1; min-width: 0; padding: 20px; box-sizing: border-box; }
+.table-scroll { overflow-x: auto; }
+
+.sidebar {
+    width: 300px; flex-shrink: 0; position: sticky; top: 0; height: 100vh;
+    display: flex; flex-direction: column; gap: 10px; box-sizing: border-box;
+    padding: 12px; background: #222; border-right: 1px solid #444;
+    font-size: 13px; line-height: 1.4;
+}
+.sidebar .brand { display: flex; align-items: center; gap: 8px; color: white; font-weight: bold; font-size: 16px; }
+.sidebar .brand img { width: 28px; height: 28px; }
+.sidebar .new-db { background: #4CAF50; color: white; border-radius: 4px; padding: 8px; text-align: center; }
+.sidebar .tree { flex: 1; overflow: auto; }
+.sidebar ul { list-style: none; margin: 0; padding: 0; max-width: none; }
+.sidebar li, .sidebar li:hover { background: none; margin: 0; padding: 0; transform: none; }
+.sidebar button { margin: 0; padding: 3px 6px; background: none; text-align: left; font-size: 13px; overflow-wrap: anywhere; }
+.sidebar button:hover { background: #3d3d3d; }
+.sidebar .db-link { flex: 1; color: white; padding: 3px 6px; border-radius: 4px; overflow-wrap: anywhere; }
+.sidebar .db-link:hover { background: #3d3d3d; text-decoration: none; }
+.sidebar .sign { display: inline-block; width: 10px; flex-shrink: 0; color: #4da6ff; font-weight: bold; }
+.sidebar .current { color: #4da6ff; font-weight: bold; }
+.sidebar .branch { margin-left: 11px; padding-left: 8px; border-left: 1px solid #444; }
+.sidebar .row { display: flex; align-items: flex-start; }
+.sidebar .row .name { flex: 1; }
+.sidebar summary { cursor: pointer; padding: 3px 0; color: #bbb; }
+.sidebar .columns li, .sidebar .indexes li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; padding: 2px 4px; }
+.sidebar .col-name { overflow-wrap: anywhere; min-width: 0; }
+.sidebar .col-name.primary { text-decoration: underline; text-underline-offset: 3px; }
+.sidebar .col-type { font-family: monospace; color: #e5c07b; }
+.sidebar .indexes small { width: 100%; color: #999; }
+.sidebar .note { color: #999; padding: 3px 6px; }
+.sidebar .note.error { color: #ff7b72; }
+.sidebar .logout button { width: 100%; text-align: center; padding: 8px; background: #4a4a4a; }
+
+/* --- STRONA GŁÓWNA --- */
+.cards { display: flex; flex-wrap: wrap; gap: 15px; max-width: 800px; margin: 20px auto; }
+.card { flex: 1 1 300px; background: #333; border: 1px solid #444; border-radius: 8px; padding: 18px 22px; }
+.card h2 { margin: 0 0 10px; text-align: left; color: #4da6ff; font-size: 18px; }
+.card dl { margin: 0; }
+.card dt { color: #aaa; font-size: 12px; }
+.card dd { margin: 0 0 10px; overflow-wrap: anywhere; }
+.actions { display: flex; justify-content: center; gap: 15px; }
+.action { min-width: 140px; text-align: center; padding: 12px 24px; border-radius: 4px; background: #4a4a4a; color: white; font-weight: bold; }
+.action.primary { background: #4da6ff; color: black; }
+.action:hover { filter: brightness(1.15); text-decoration: none; }
+
+/* --- FORMULARZE: NOWA BAZA, IMPORT --- */
+.stack { display: flex; flex-direction: column; max-width: 420px; margin: 20px auto; }
+.stack label { margin: 10px 5px 0; }
+.stack input[type="file"] { margin: 5px; }
+.stack button.primary { background: #4CAF50; margin-top: 15px; }
+.msg { max-width: 800px; margin: 10px auto; overflow-wrap: anywhere; }
+.msg.ok { color: #6fd673; }
+.msg.error { color: #ff7b72; }
+
+@media (max-width: 760px) {
+    .app { flex-direction: column; align-items: stretch; }
+    .sidebar { position: static; width: 100%; height: auto; max-height: 50vh; border-right: none; border-bottom: 1px solid #444; }
+}
+
+input:disabled { opacity: 0.55; }
+main textarea[name^="data["] { display: inline-block; vertical-align: top; width: min(600px, 90%); }
+
+/* --- STRUKTURA BAZY (db_view.php) --- */
+.structure { max-width: 1000px; margin: 20px auto; }
+.structure details { background: #333; border: 1px solid #444; border-radius: 6px; margin-bottom: 10px; }
+.structure summary { cursor: pointer; padding: 10px 14px; }
+.structure summary strong { color: #4da6ff; margin-right: 12px; overflow-wrap: anywhere; }
+.structure summary small { color: #aaa; }
+.structure .body { padding: 0 14px 10px; }
+.structure table { margin: 0 0 8px; font-size: 13px; }
+.structure th, .structure td { padding: 6px 10px; }
+.structure code { color: #e5c07b; }
+.structure h3 { text-align: left; font-size: 14px; margin: 10px 0 6px; }
+.structure .tools { display: flex; justify-content: flex-end; }

@@ -1,87 +1,89 @@
 <?php
-require_once 'conn_config.php';
+require_once 'layout.php';
 require_login();
+
+$conn = get_db_connection();
+$info = $conn->query("SELECT VERSION() AS version, @@version_comment AS comment, CURRENT_USER() AS account")->fetch();
+$conn = null;
+
+$type = stripos($info['version'] . ' ' . $info['comment'], 'mariadb') !== false ? 'MariaDB' : 'MySQL';
+preg_match('/^\d+(\.\d+)*/', $info['version'], $m);
+$version = $m[0] ?? $info['version'];
+
+page_start('Menedżer Baz Danych');
 ?>
-<!DOCTYPE html>
-<html lang="pl">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="favicon.png" type="image/png">
-    <title>LNX_sqlDash | Menedżer Baz Danych</title>
-    <link rel="stylesheet" href="style.css">
-</head>
-<body>
-    <div style="text-align:center; margin-bottom:15px;">
-        <form action="logout.php" method="POST" style="display:inline;">
-            <button type="submit">Opuść bazę danych</button>
-        </form>
+    <h1>LNX_sqlDash | Menedżer Baz Danych</h1>
+
+    <div class="cards">
+        <section class="card">
+            <h2>Połączenie</h2>
+            <dl>
+                <dt>Adres serwera</dt>
+                <dd><?= h($_COOKIE['db_host']) ?></dd>
+                <dt>Zalogowany użytkownik</dt>
+                <dd><?= h($_COOKIE['db_user']) ?></dd>
+                <dt>Konto na serwerze</dt>
+                <dd><?= h($info['account']) ?></dd>
+            </dl>
+        </section>
+        <section class="card">
+            <h2>Serwer</h2>
+            <dl>
+                <dt>Typ</dt>
+                <dd><?= h($type) ?></dd>
+                <dt>Wersja serwera</dt>
+                <dd><?= h($version) ?></dd>
+                <dt>Pełny opis</dt>
+                <dd><?= h($info['version'] . ' · ' . $info['comment']) ?></dd>
+            </dl>
+        </section>
     </div>
 
-    <h1>LNX_sqlDash | Menedżer Baz Danych</h1>
-    <p>Wybierz bazę danych z listy: </p>
+    <div class="actions">
+        <a class="action primary" href="sql_query.php">SQL</a>
+        <a class="action" href="import.php">Import</a>
+    </div>
 
-    <form action="db_view.php" method="POST">
-        <select name="db_name">
-            <?php
-            $conn = get_db_connection();
-
-            $stmt = $conn->query("SHOW DATABASES");
-            while ($row = $stmt->fetch(PDO::FETCH_NUM)) {
-                $db = $row[0];
-                echo "<option value='" . htmlspecialchars($db) . "'>" . htmlspecialchars($db) . "</option>";
-            }
-            $conn = null;
-            ?>
-        </select>
-        <button type="submit">Zarządzaj</button>
-    </form>
     <div id="changelogModal" class="modal">
         <div class="modal-content">
             <span class="close-modal">&times;</span>
-            <h2>LNX_sqlDash v.0.0.3</h2>
+            <h2>LNX_sqlDash v.1.3.0</h2>
             <h3>Dziennik zmian:</h3>
             <ul>
-                <li>Dodano stronę logowania - dane połączenia (host, użytkownik, hasło) zapisywane są teraz w cookie, bez ręcznej edycji plików konfiguracyjnych</li>
-                <li>Dodano przycisk "Opuść bazę danych" na każdej podstronie, usuwający zapisane cookie</li>
-                <li>Backend przepisany z mysqli na PDO</li>
+                <li>Boczny panel z bazami, tabelami, kolumnami, indeksami i widokami</li>
+                <li>Kliknięcie bazy pokazuje jej strukturę</li>
+                <li>Tworzenie nowej bazy danych</li>
+                <li>Strona główna z informacjami o połączeniu i serwerze</li>
+                <li>Import plików .sql i .sql.gz</li>
+                <li>Poprawione edytowanie i usuwanie rekordów (klucze złożone, tabele bez klucza)</li>
             </ul>
             <div style="text-align: center; margin-top: 20px;">
                 <button id="closeChangelogBtn">Rozumiem</button>
             </div>
         </div>
     </div>
+<?php
+ob_start();
+?>
+<script>
+    document.addEventListener("DOMContentLoaded", function() {
+        const modal = document.getElementById("changelogModal");
+        const currentVersion = "v0.0.4";
+        const key = "viewed_changelog_" + currentVersion;
 
-    <script>
-        document.addEventListener("DOMContentLoaded", function() {
-            const modal = document.getElementById("changelogModal");
-            const closeSpan = document.querySelector(".close-modal");
-            const closeBtn = document.getElementById("closeChangelogBtn");
+        if (localStorage.getItem(key) !== "true") modal.style.display = "flex";
 
-            // Wersja aplikacji - jeśli w kolejnej wersji zmienisz ten string, pop-up wyskoczy znowu
-            const currentVersion = "v0.0.3";
+        function closeModal() {
+            modal.style.display = "none";
+            localStorage.setItem(key, "true");
+        }
 
-            // Sprawdzamy localStorage – jeśli brak wpisu, ustawiamy flex (pokazuje okno)
-            if (localStorage.getItem("viewed_changelog_" + currentVersion) !== "true") {
-                modal.style.display = "flex";
-            }
-
-            // Funkcja ukrywająca okno i zapisująca flagę w przeglądarce
-            function closeModal() {
-                modal.style.display = "none";
-                localStorage.setItem("viewed_changelog_" + currentVersion, "true");
-            }
-
-            closeSpan.onclick = closeModal;
-            closeBtn.onclick = closeModal;
-
-            // Kliknięcie poza szarym kontenerem też zamyka i zapisuje
-            window.onclick = function(event) {
-                if (event.target == modal) {
-                    closeModal();
-                }
-            }
-        });
-    </script>
-</body>
-</html>
+        document.querySelector(".close-modal").onclick = closeModal;
+        document.getElementById("closeChangelogBtn").onclick = closeModal;
+        modal.onclick = function(event) {
+            if (event.target === modal) closeModal();
+        };
+    });
+</script>
+<?php
+page_end(ob_get_clean());

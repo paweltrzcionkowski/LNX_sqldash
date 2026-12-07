@@ -1,71 +1,153 @@
 <?php
-require_once 'conn_config.php';
+require_once 'layout.php';
+require_once 'rows.php';
 require_login();
 
-$database = $_POST['db_name'] ?? $_GET['db'] ?? null;
+$database = $_POST['db_name'] ?? $_GET['db'] ?? '';
 
-if (!$database) {
+if ($database === '') {
     die("Błąd: Nie wybrano bazy danych. Wróć do <a href='index.php'>strony głównej</a>.");
 }
-?>
-<!DOCTYPE html>
-<html lang="pl">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="favicon.png" type="image/png">
-    <title>LNX_sqlDash | Wybór Tabeli</title>
-    <link rel="stylesheet" href="style.css">
-</head>
-<body>
-    <div style="text-align:center; margin-bottom:20px;">
-        <form action="logout.php" method="POST" style="display:inline;">
-            <button type="submit">Opuść bazę danych</button>
-        </form>
-    </div>
-    <?php
-    $conn = get_db_connection($database);
 
-    echo "<h1>Zarządzanie bazą danych: " . htmlspecialchars($database) . "</h1>";
+$tables = [];
+$columns = [];
+$indexes = [];
+$error = '';
 
-    // Przejście do panelu SQL przez formularz POST, aby sql_query.php nie gubił wybranej bazy
-    echo "<div style='text-align:center; margin-bottom:20px;'>
-            <form action='sql_query.php' method='POST' style='display:inline;'>
-                <input type='hidden' name='db_name' value='" . htmlspecialchars($database) . "'>
-                <button type='submit' style='background:none; border:none; color:#4da6ff; text-decoration:underline; cursor:pointer; padding:0; margin:0; font-size: 1.17em; font-weight: bold;'>
-                    Przejdź do panelu SQL
-                </button>
-            </form>
-          </div>";
+try {
+    $conn = get_db_connection();
+    $query = function ($sql) use ($conn, $database) {
+        $stmt = $conn->prepare($sql);
+        $stmt->execute([$database]);
+        return $stmt->fetchAll();
+    };
 
-    echo "<h2 style='margin-bottom: 0;'>Lista tabel:</h2>";
-    echo "<p style='margin-bottom: 0;'>Wybierz tabelę, aby zobaczyć jej zawartość lub zarządzać rekordami.</p>";
+    $exists = $query("SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?");
+    if (!$exists) $error = 'Taka baza nie istnieje lub nie masz do niej dostępu.';
 
-    $stmt = $conn->query("SHOW TABLES");
+    $tables = $query(
+        "SELECT TABLE_NAME AS name, TABLE_TYPE AS type, ENGINE AS engine, TABLE_ROWS AS row_count,
+                TABLE_COLLATION AS collation, DATA_LENGTH + INDEX_LENGTH AS bytes
+         FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? ORDER BY TABLE_TYPE, TABLE_NAME");
 
-    echo "<div class='db-grid'>";
-
-    while ($row = $stmt->fetch(PDO::FETCH_NUM)) {
-        $tableName = $row[0];
-
-        echo "<div class='table-card'>
-                <form action='table_view.php' method='POST' style='display:block; width:100%; height:100%;'>
-                    <input type='hidden' name='db_name' value='" . htmlspecialchars($database) . "'>
-                    <input type='hidden' name='table' value='" . htmlspecialchars($tableName) . "'>
-                    <button type='submit' style='background:none; border:none; color:white; text-decoration:underline; width:100%; height:100%; padding: 20px 10px; cursor:pointer; text-align:center; margin:0;'>
-                        " . htmlspecialchars($tableName) . "
-                    </button>
-                </form>
-              </div>";
+    foreach ($query(
+        "SELECT TABLE_NAME AS tbl, COLUMN_NAME AS name, DATA_TYPE AS data_type, COLUMN_TYPE AS column_type,
+                NUMERIC_PRECISION AS num_precision, NUMERIC_SCALE AS num_scale,
+                CHARACTER_MAXIMUM_LENGTH AS char_length, IS_NULLABLE AS nullable,
+                COLUMN_DEFAULT AS def, COLUMN_KEY AS col_key, EXTRA AS extra
+         FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? ORDER BY ORDINAL_POSITION") as $c) {
+        $columns[$c['tbl']][] = $c;
     }
 
-    echo "</div>";
-
+    foreach ($query(
+        "SELECT TABLE_NAME AS tbl, INDEX_NAME AS name, NON_UNIQUE AS non_unique, COLUMN_NAME AS col
+         FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ?
+         ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX") as $i) {
+        $indexes[$i['tbl']][$i['name']]['unique'] = !$i['non_unique'];
+        $indexes[$i['tbl']][$i['name']]['columns'][] = $i['col'] ?? '(wyrażenie)';
+    }
     $conn = null;
-    ?>
-    <br>
-    <div style="text-align: center;">
-        <a href="index.php">Wróć do wyboru bazy</a>
+} catch (PDOException $e) {
+    $error = 'Błąd: ' . $e->getMessage();
+}
+
+function format_size($bytes) {
+    if ($bytes < 1024) return $bytes . ' B';
+    if ($bytes < 1048576) return round($bytes / 1024, 1) . ' KB';
+    return round($bytes / 1048576, 1) . ' MB';
+}
+
+page_start('Struktura bazy', $database);
+?>
+    <h1>Struktura bazy: <?= h($database) ?></h1>
+
+    <div class="actions">
+        <a class="action primary" href="sql_query.php?db=<?= h(rawurlencode($database)) ?>">SQL</a>
+        <a class="action" href="import.php?db=<?= h(rawurlencode($database)) ?>">Import</a>
     </div>
-</body>
-</html>
+
+    <?php if ($error): ?>
+        <p class="msg error"><?= h($error) ?></p>
+    <?php elseif (!$tables): ?>
+        <p>Ta baza nie ma jeszcze żadnych tabel.</p>
+    <?php else: ?>
+    <div class="structure">
+        <div class="tools"><button type="button" id="toggle_all">Rozwiń wszystkie</button></div>
+
+        <?php foreach ($tables as $t):
+            $name = $t['name'];
+            $isView = strpos($t['type'], 'VIEW') !== false;
+            $cols = $columns[$name] ?? [];
+        ?>
+        <details>
+            <summary>
+                <strong><?= h($name) ?></strong>
+                <small>
+                    <?php if ($isView): ?>
+                        widok · kolumny: <?= count($cols) ?>
+                    <?php else: ?>
+                        kolumny: <?= count($cols) ?> · wiersze: ≈<?= (int)$t['row_count'] ?> ·
+                        <?= h($t['engine']) ?> · <?= h($t['collation']) ?> · <?= format_size((int)$t['bytes']) ?>
+                    <?php endif; ?>
+                </small>
+            </summary>
+            <div class="body">
+                <div class="table-scroll">
+                    <table>
+                        <tr><th>Kolumna</th><th>Typ</th><th>Pełny typ</th><th>NULL</th><th>Domyślnie</th><th>Klucz</th><th>Dodatkowe</th></tr>
+                        <?php foreach ($cols as $c): ?>
+                        <tr>
+                            <td><?= h($c['name']) ?></td>
+                            <td><code><?= h(short_type($c)) ?></code></td>
+                            <td><?= h($c['column_type']) ?></td>
+                            <td><?= $c['nullable'] === 'YES' ? 'tak' : 'nie' ?></td>
+                            <td><?= h($c['def']) ?></td>
+                            <td><?= h($c['col_key']) ?></td>
+                            <td><?= h($c['extra']) ?></td>
+                        </tr>
+                        <?php endforeach; ?>
+                    </table>
+                </div>
+
+                <?php if (!empty($indexes[$name])): ?>
+                    <h3>Indeksy</h3>
+                    <div class="table-scroll">
+                        <table>
+                            <tr><th>Nazwa</th><th>Unikalny</th><th>Kolumny</th></tr>
+                            <?php foreach ($indexes[$name] as $indexName => $index): ?>
+                            <tr>
+                                <td><?= h($indexName) ?></td>
+                                <td><?= $index['unique'] ? 'tak' : 'nie' ?></td>
+                                <td><?= h(implode(', ', $index['columns'])) ?></td>
+                            </tr>
+                            <?php endforeach; ?>
+                        </table>
+                    </div>
+                <?php endif; ?>
+
+                <form action="table_view.php" method="POST">
+                    <input type="hidden" name="db_name" value="<?= h($database) ?>">
+                    <input type="hidden" name="table" value="<?= h($name) ?>">
+                    <button type="submit">Przeglądaj dane</button>
+                </form>
+            </div>
+        </details>
+        <?php endforeach; ?>
+    </div>
+    <?php endif; ?>
+<?php
+ob_start();
+?>
+<script>
+    const toggleAll = document.getElementById("toggle_all");
+    if (toggleAll) {
+        toggleAll.addEventListener("click", function () {
+            const blocks = [...document.querySelectorAll(".structure details")];
+            const open = !blocks.some(d => d.open);
+            blocks.forEach(d => d.open = open);
+            toggleAll.textContent = open ? "Zwiń wszystkie" : "Rozwiń wszystkie";
+        });
+    }
+</script>
+<?php
+page_end(ob_get_clean());

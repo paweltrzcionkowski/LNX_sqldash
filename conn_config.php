@@ -12,6 +12,35 @@ function require_login() {
         header('Location: login.php');
         exit;
     }
+    csrf_token(); // cookie musi powstać zanim strona cokolwiek wypisze
+}
+
+function h($value) {
+    return htmlspecialchars((string)($value ?? ''), ENT_QUOTES | ENT_SUBSTITUTE);
+}
+
+// Ochrona przed CSRF: ten sam losowy token w cookie i w ukrytym polu formularza.
+function csrf_token() {
+    static $token = null;
+    if ($token === null) {
+        $token = $_COOKIE['csrf'] ?? '';
+        if (!is_string($token) || strlen($token) !== 32) {
+            $token = bin2hex(random_bytes(16));
+            setcookie('csrf', $token, ['path' => '/', 'httponly' => true, 'samesite' => 'Strict']);
+        }
+    }
+    return $token;
+}
+
+function csrf_field() {
+    return "<input type='hidden' name='csrf' value='" . csrf_token() . "'>";
+}
+
+function csrf_check() {
+    if (!hash_equals(csrf_token(), (string)($_POST['csrf'] ?? ''))) {
+        http_response_code(403);
+        die("Błąd: nieprawidłowy token formularza. Odśwież stronę i spróbuj ponownie.");
+    }
 }
 
 // Zwraca aktywne połączenie PDO zbudowane na podstawie danych z cookie.

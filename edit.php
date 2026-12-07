@@ -1,112 +1,122 @@
 <?php
-require_once 'conn_config.php';
+require_once 'layout.php';
+require_once 'rows.php';
 require_login();
 
 $database = $_POST['db_name'] ?? '';
 $table = $_POST['table'] ?? '';
-$id = $_POST['id'] ?? '';
-$col = $_POST['col'] ?? '';
+$ref = $_POST['row'] ?? '';
 
-if (empty($database) || empty($table) || empty($id)) {
+if ($database === '' || $table === '' || $ref === '') {
     die("Błąd: Niepełne dane do edycji.");
 }
-?>
-<!DOCTYPE html>
-<html lang="pl">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="favicon.png" type="image/png">
-    <title>LNX_sqlDash | Edycja rekordu</title>
-    <link rel="stylesheet" href="style.css">
-</head>
-<body>
-    <div style="text-align:center; margin-bottom:20px;">
-        <form action="logout.php" method="POST" style="display:inline;">
-            <button type="submit">Opuść bazę danych</button>
-        </form>
-    </div>
-    <?php
-    $conn = get_db_connection($database);
-    $safe_table = str_replace('`', '', $table);
-    $safe_col = str_replace('`', '', $col);
+if (isset($_POST['update'])) csrf_check();
 
-    if (isset($_POST['update'])) {
+$error = '';
+$saved = false;
+$current = false;
+$columns = [];
+
+try {
+    $conn = get_db_connection($database);
+    $columns = table_columns($conn, $table);
+    $keys = key_columns($conn, $table, $columns);
+    $where = row_where($ref, $columns, $keys);
+
+    if ($where) {
+        $current = run($conn, "SELECT * FROM " . qi($table) . " WHERE {$where[0]} LIMIT 1", $where[1])->fetch();
+    }
+
+    if ($current && isset($_POST['update'])) {
         $updates = [];
         $params = [];
-        foreach ($_POST['data'] as $column => $value) {
-            $safe_column = str_replace('`', '', $column);
-            $updates[] = "`$safe_column` = ?";
-            $params[] = $value;
+
+        foreach ((array)($_POST['data'] ?? []) as $name => $value) {
+            if (!isset($columns[$name]) || in_array($name, $keys, true)) continue;
+            $column = $columns[$name];
+            if (is_binary_column($column) || is_generated_column($column)) continue;
+
+            // Zapisujemy tylko faktycznie zmienione pola, reszta zostaje nietknięta
+            $old = $current[$name] === null ? '' : (string)$current[$name];
+            $value = str_replace("\r\n", "\n", $value);
+            if ($value === str_replace("\r\n", "\n", $old)) continue;
+            if (strpos($old, "\r\n") !== false) $value = str_replace("\n", "\r\n", $value);
+
+            if ($value === '' && $column['Null'] === 'YES' && !is_text_column($column)) $value = null;
+
+            $updates[] = qi($name) . " = ?";
+            $params[] = typed_value($value, $column);
         }
-        $params[] = $id;
 
-        $sql = "UPDATE `$safe_table` SET " . implode(", ", $updates) . " WHERE `$safe_col` = ?";
-
-        try {
-            $stmt = $conn->prepare($sql);
-            $stmt->execute($params);
-
-            echo "<form id='back' action='table_view.php' method='POST'>
-                    <input type='hidden' name='db_name' value='" . htmlspecialchars($database) . "'>
-                    <input type='hidden' name='table' value='" . htmlspecialchars($table) . "'>
-                  </form>
-                  <script>document.getElementById('back').submit();</script>";
-            exit;
-        } catch (PDOException $e) {
-            echo "<p style='color:red;'>Błąd zapisu: " . htmlspecialchars($e->getMessage()) . "</p>";
+        if ($updates) {
+            $sql = "UPDATE " . qi($table) . " SET " . implode(", ", $updates) . " WHERE {$where[0]} LIMIT 1";
+            run($conn, $sql, array_merge($params, $where[1]));
         }
+        $saved = true;
     }
+} catch (PDOException $e) {
+    $error = 'Błąd zapisu: ' . $e->getMessage();
+}
 
-    // Pobranie obecnych danych
-    $current_stmt = $conn->prepare("SELECT * FROM `$safe_table` WHERE `$safe_col` = ?");
-    $current_stmt->execute([$id]);
-    $current_data = $current_stmt->fetch();
+page_start('Edycja rekordu', $database, $table);
 
-    $res = $conn->query("DESCRIBE `$safe_table`");
+if ($saved) {
+    back_to_table($database, $table);
+    page_end();
+    exit;
+}
 
-    echo "<h1>Edytuj rekord w " . htmlspecialchars($table) . "</h1>";
-    echo "<form method='POST'>";
-    echo "<input type='hidden' name='db_name' value='" . htmlspecialchars($database) . "'>";
-    echo "<input type='hidden' name='table' value='" . htmlspecialchars($table) . "'>";
-    echo "<input type='hidden' name='id' value='" . htmlspecialchars($id) . "'>";
-    echo "<input type='hidden' name='col' value='" . htmlspecialchars($col) . "'>";
+echo "<h1>Edytuj rekord w " . h($table) . "</h1>";
+if ($error) echo "<p class='msg error'>" . h($error) . "</p>";
 
-    foreach ($res as $column) {
-        $name = $column['Field'];
-        $val = htmlspecialchars($current_data[$name] ?? '');
-        $readonly = ($column['Key'] == 'PRI') ? "readonly" : "";
-        $type = $column['Type'];
+if (!$current) {
+    echo "<p class='msg error'>Nie znaleziono rekordu. Mógł zostać zmieniony lub usunięty.</p>";
+} else {
+    if (!$keys) {
+        echo "<p>Ta tabela nie ma klucza. Zmieniony zostanie jeden rekord o dokładnie takich wartościach.</p>";
+    }
+    echo "<form method='POST'>" . csrf_field();
+    echo "<input type='hidden' name='db_name' value='" . h($database) . "'>";
+    echo "<input type='hidden' name='table' value='" . h($table) . "'>";
+    echo "<input type='hidden' name='row' value='" . h($ref) . "'>";
 
-        echo "<label>" . htmlspecialchars($name) . ": </label>";
+    foreach ($columns as $name => $column) {
+        // Po nieudanym zapisie pokazujemy to, co wpisał użytkownik
+        $value = (string)($_POST['data'][$name] ?? $current[$name] ?? '');
+        $field = "data[" . h($name) . "]";
+        $locked = in_array($name, $keys, true) || is_generated_column($column);
 
-        // Sprawdzenie, czy pole to ENUM
-        if (preg_match('/^enum\((.*)\)$/', $type, $matches) && empty($readonly)) {
-            // Czyszczenie apostrofów i podział na tablicę opcji
-            $enum_values = str_getcsv($matches[1], ',', "'");
+        echo "<label>" . h($name) . ": </label>";
 
-            echo "<select name='data[" . htmlspecialchars($name) . "]'>";
-            foreach ($enum_values as $option) {
-                $selected = ($option === ($current_data[$name] ?? null)) ? "selected" : "";
-                $opt_val = htmlspecialchars($option);
-                echo "<option value='$opt_val' $selected>$opt_val</option>";
+        if (is_binary_column($column)) {
+            echo "<input type='text' value='(dane binarne - bez edycji)' disabled>";
+        } elseif ($locked) {
+            echo "<input type='text' value='" . h($value) . "' disabled>";
+        } elseif (preg_match('/^enum\((.*)\)$/', $column['Type'], $matches)) {
+            echo "<select name='$field'>";
+            // Pusta opcja zachowuje NULL / pustą wartość
+            if ($column['Null'] === 'YES' || $value === '') echo "<option value=''></option>";
+            foreach (str_getcsv($matches[1], ',', "'", '') as $option) {
+                $selected = $option === $value ? "selected" : "";
+                echo "<option value='" . h($option) . "' $selected>" . h($option) . "</option>";
             }
-            echo "</select><br><br>";
+            echo "</select>";
+        } elseif (preg_match('/text|json/i', $column['Type']) || strpos($value, "\n") !== false) {
+            // textarea zachowuje znaki nowej linii (input by je usunął)
+            echo "<textarea name='$field' rows='4'>\n" . h($value) . "</textarea>";
         } else {
-            // Standardowy input dla pozostałych typów danych
-            echo "<input type='text' name='data[" . htmlspecialchars($name) . "]' value='$val' $readonly><br><br>";
+            echo "<input type='text' name='$field' value='" . h($value) . "'>";
         }
+        echo "<br><br>";
     }
     echo "<button type='submit' name='update' style='background-color: #4CAF50; color: white; padding: 10px 20px; border: none; cursor: pointer;'>Zapisz zmiany</button></form>";
+}
 
-    // Przycisk Anuluj
-    echo "<form action='table_view.php' method='POST'>
-            <input type='hidden' name='db_name' value='" . htmlspecialchars($database) . "'>
-            <input type='hidden' name='table' value='" . htmlspecialchars($table) . "'>
-            <button type='submit' style='padding: 10px 20px; border: none; cursor: pointer;'>Anuluj</button>
-          </form>";
+echo "<form action='table_view.php' method='POST'>
+        <input type='hidden' name='db_name' value='" . h($database) . "'>
+        <input type='hidden' name='table' value='" . h($table) . "'>
+        <button type='submit' style='padding: 10px 20px; border: none; cursor: pointer;'>Anuluj</button>
+      </form>";
 
-    $conn = null;
-    ?>
-</body>
-</html>
+$conn = null;
+page_end();

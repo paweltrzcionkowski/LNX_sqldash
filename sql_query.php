@@ -1,24 +1,52 @@
 <?php
-require_once 'conn_config.php';
+require_once 'layout.php';
 require_login();
 
 $database = $_POST['db_name'] ?? $_GET['db'] ?? '';
 $sql_query = $_POST['sql_query'] ?? '';
+$output = '';
 
-if (empty($database)) {
-    die("Błąd: Nie wybrano bazy danych. Wróć do <a href='index.php'>strony głównej</a>.");
+// Zapytanie wykonujemy przed narysowaniem strony, żeby drzewo pokazywało aktualny stan
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && trim($sql_query) !== '') {
+    csrf_check();
+    $conn = get_db_connection($database ?: null);
+
+    try {
+        $stmt = $conn->query(rtrim(trim($sql_query), ';'));
+
+        // nextRowset() przechodzi po kolejnych instrukcjach i zgłasza także ich błędy
+        do {
+            if ($stmt->columnCount() > 0) {
+                $output .= "<h3>Wyniki zapytania:</h3><div class='table-scroll'><table border='1'><tr>";
+                for ($i = 0; $i < $stmt->columnCount(); $i++) {
+                    $output .= "<th>" . h($stmt->getColumnMeta($i)['name']) . "</th>";
+                }
+                $output .= "</tr>";
+                while ($row = $stmt->fetch(PDO::FETCH_NUM)) {
+                    $output .= "<tr>";
+                    foreach ($row as $cell) {
+                        $output .= "<td>" . h($cell) . "</td>";
+                    }
+                    $output .= "</tr>";
+                }
+                $output .= "</table></div>";
+            } else {
+                $output .= "<p style='color:#6fd673;'>Zapytanie wykonane pomyślnie.</p>";
+            }
+        } while ($stmt->nextRowset());
+    } catch (PDOException $e) {
+        $output .= "<p style='color:#ff7b72;'>Błąd zapytania: " . h($e->getMessage()) . "</p>";
+    }
+
+    $conn = null;
 }
+
+$conn = get_db_connection();
+$databases = $conn->query("SHOW DATABASES")->fetchAll(PDO::FETCH_COLUMN);
+$conn = null;
+
+ob_start();
 ?>
-<!DOCTYPE html>
-<html lang="pl">
-
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="favicon.png" type="image/png">
-    <title>LNX_sqlDash | Panel SQL</title>
-    <link rel="stylesheet" href="style.css">
-
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/codemirror.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/addon/hint/show-hint.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/theme/abbott.min.css">
@@ -73,19 +101,19 @@ if (empty($database)) {
     background: rgba(255, 255, 255, 0.05) !important;
 }
     </style>
-</head>
-
-<body>
-    <div style="text-align:center; margin-bottom:15px;">
-        <form action="logout.php" method="POST" style="display:inline;">
-            <button type="submit">Opuść bazę danych</button>
-        </form>
-    </div>
-
+<?php
+page_start('Panel SQL', $database, '', ob_get_clean());
+?>
     <h1>LNX_sqlDash | Panel SQL</h1>
-    <h2>Wykonaj własne zapytanie SQL w bazie: <?php echo htmlspecialchars($database); ?></h2>
-<form method="POST" action="sql_query.php" id="sql_form">
-        <input type="hidden" name="db_name" value="<?php echo htmlspecialchars($database); ?>">
+    <form method="POST" action="sql_query.php" id="sql_form" data-query="<?= h($sql_query) ?>">
+        <?= csrf_field() ?>
+        <label for="db_name">Baza:</label>
+        <select name="db_name" id="db_name">
+            <option value="">— bez wybranej bazy —</option>
+            <?php foreach ($databases as $db): ?>
+                <option value="<?= h($db) ?>" <?= $db === $database ? 'selected' : '' ?>><?= h($db) ?></option>
+            <?php endforeach; ?>
+        </select>
         <input type="hidden" name="sql_query" id="sql_query_hidden" value="">
 
         <div id="sql_editor_container"></div>
@@ -96,52 +124,15 @@ if (empty($database)) {
         </div>
     </form>
 
-    <?php
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($sql_query)) {
-        $conn = get_db_connection($database);
-
-        $executed_query = rtrim(trim($sql_query), ';');
-
-        try {
-            $stmt = $conn->query($executed_query);
-
-            if ($stmt->columnCount() > 0) {
-                echo "<h3>Wyniki zapytania:</h3>";
-                echo "<table border='1'><tr>";
-
-                for ($i = 0; $i < $stmt->columnCount(); $i++) {
-                    $meta = $stmt->getColumnMeta($i);
-                    echo "<th>" . htmlspecialchars($meta['name']) . "</th>";
-                }
-                echo "</tr>";
-
-                foreach ($stmt as $row) {
-                    echo "<tr>";
-                    foreach ($row as $cell) {
-                        echo "<td>" . htmlspecialchars($cell ?? '') . "</td>";
-                    }
-                    echo "</tr>";
-                }
-                echo "</table>";
-            } else {
-                echo "<p style='color:green;'>Zapytanie wykonane pomyślnie.</p>";
-            }
-        } catch (PDOException $e) {
-            echo "<p style='color:red;'>Błąd zapytania: " . htmlspecialchars($e->getMessage()) . "</p>";
-        }
-
-        $conn = null;
-    }
-    ?>
-
-    <br>
-    <form action='db_view.php' method='POST' style='display:inline;'> <input type='hidden' name='db_name' value="<?php echo htmlspecialchars($database); ?>"> <button type='submit'>Wróć do widoku bazy</button> </form>
+    <?= $output ?>
+<?php
+ob_start();
+?>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/codemirror.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/sql/sql.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/addon/hint/show-hint.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/addon/hint/sql-hint.min.js"></script>
 
     <script src="sql_script.js"></script>
-</body>
-
-</html>
+<?php
+page_end(ob_get_clean());

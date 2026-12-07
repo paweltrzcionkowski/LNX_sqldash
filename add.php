@@ -1,103 +1,97 @@
 <?php
-require_once 'conn_config.php';
+require_once 'layout.php';
+require_once 'rows.php';
 require_login();
 
 $database = $_POST['db_name'] ?? '';
 $table = $_POST['table'] ?? '';
 
-if (empty($database) || empty($table)) {
+if ($database === '' || $table === '') {
     die("Błąd: Brak danych bazy lub tabeli.");
 }
-?>
-<!DOCTYPE html>
-<html lang="pl">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="favicon.png" type="image/png">
-    <title>LNX_sqlDash | Dodawanie rekordu</title>
-    <link rel="stylesheet" href="style.css">
-</head>
-<body>
-    <div style="text-align:center; margin-bottom:20px;">
-        <form action="logout.php" method="POST" style="display:inline;">
-            <button type="submit">Opuść bazę danych</button>
-        </form>
-    </div>
-    <?php
+if (isset($_POST['submit_add'])) csrf_check();
+
+$error = '';
+$saved = false;
+$columns = [];
+
+try {
     $conn = get_db_connection($database);
-    $safe_table = str_replace('`', '', $table);
+    $columns = table_columns($conn, $table);
 
     if (isset($_POST['submit_add'])) {
-        $data = $_POST['data'];
-        $columns = array_keys($data);
+        $names = [];
+        $params = [];
+        foreach ((array)($_POST['data'] ?? []) as $name => $value) {
+            if (!isset($columns[$name])) continue;
+            $column = $columns[$name];
 
-        // Nazwy kolumn nie da się bindować - otaczamy je backtickami po usunięciu ewentualnych "`"
-        $safe_columns = array_map(function ($col) {
-            return '`' . str_replace('`', '', $col) . '`';
-        }, $columns);
-        $columns_sql = implode(", ", $safe_columns);
-        $placeholders = implode(", ", array_fill(0, count($columns), '?'));
+            // Puste pole pomijamy, żeby baza wstawiła wartość domyślną albo NULL
+            $optional = $column['Null'] === 'YES' || $column['Default'] !== null;
+            if ($value === '' && $optional) continue;
 
-        $sql = "INSERT INTO `$safe_table` ($columns_sql) VALUES ($placeholders)";
-
-        try {
-            $stmt = $conn->prepare($sql);
-            $stmt->execute(array_values($data));
-
-            // Powrót przez formularz POST (żeby table_view nie wywaliło błędu)
-            echo "<form id='back' action='table_view.php' method='POST'>
-                    <input type='hidden' name='db_name' value='" . htmlspecialchars($database) . "'>
-                    <input type='hidden' name='table' value='" . htmlspecialchars($table) . "'>
-                  </form>
-                  <script>document.getElementById('back').submit();</script>";
-            exit;
-        } catch (PDOException $e) {
-            echo "<p style='color:red;'>Błąd zapisu: " . htmlspecialchars($e->getMessage()) . "</p>";
+            $names[] = qi($name);
+            $params[] = typed_value($value, $column);
         }
+        $sql = "INSERT INTO " . qi($table) . " (" . implode(", ", $names) . ") VALUES ("
+             . implode(", ", array_fill(0, count($names), '?')) . ")";
+        run($conn, $sql, $params);
+        $saved = true;
     }
+} catch (PDOException $e) {
+    $error = 'Błąd zapisu: ' . $e->getMessage();
+}
 
-    echo "<h1>Dodaj rekord do " . htmlspecialchars($table) . "</h1>";
-    $res = $conn->query("DESCRIBE `$safe_table`");
+page_start('Dodawanie rekordu', $database, $table);
 
-    echo "<form method='POST'>";
-    echo "<input type='hidden' name='db_name' value='" . htmlspecialchars($database) . "'>";
-    echo "<input type='hidden' name='table' value='" . htmlspecialchars($table) . "'>";
+if ($saved) {
+    back_to_table($database, $table);
+    page_end();
+    exit;
+}
 
-    foreach ($res as $row) {
-        $field = $row['Field'];
-        $type = $row['Type'];
+echo "<h1>Dodaj rekord do " . h($table) . "</h1>";
+if ($error) echo "<p class='msg error'>" . h($error) . "</p>";
 
-        if ($row['Extra'] !== 'auto_increment') {
-            echo "<label>" . htmlspecialchars($field) . ": </label>";
+echo "<form method='POST'>" . csrf_field();
+echo "<input type='hidden' name='db_name' value='" . h($database) . "'>";
+echo "<input type='hidden' name='table' value='" . h($table) . "'>";
 
-            // Sprawdzenie, czy pole to ENUM
-            if (preg_match('/^enum\((.*)\)$/', $type, $matches)) {
-                $enum_values = str_getcsv($matches[1], ',', "'");
+foreach ($columns as $name => $column) {
+    if (stripos($column['Extra'], 'auto_increment') !== false || is_generated_column($column)) continue;
 
-                echo "<select name='data[" . htmlspecialchars($field) . "]' required>";
-                foreach ($enum_values as $option) {
-                    $opt_val = htmlspecialchars($option);
-                    echo "<option value='$opt_val'>$opt_val</option>";
-                }
-                echo "</select><br><br>";
-            } else {
-                // Standardowy input tekstowy
-                echo "<input type='text' name='data[" . htmlspecialchars($field) . "]' required><br><br>";
-            }
+    $value = (string)($_POST['data'][$name] ?? '');
+    $field = "data[" . h($name) . "]";
+    $optional = $column['Null'] === 'YES' || $column['Default'] !== null;
+    // Tekst może być pusty, więc wymagamy tylko pól, dla których pusta wartość nie ma sensu
+    $required = !$optional && !is_text_column($column) ? 'required' : '';
+    $hint = $optional ? 'placeholder="domyślnie: ' . h($column['Default'] ?? 'NULL') . '"' : '';
+
+    echo "<label>" . h($name) . ": </label>";
+
+    if (preg_match('/^enum\((.*)\)$/', $column['Type'], $matches)) {
+        echo "<select name='$field' $required>";
+        if ($optional) echo "<option value=''>(domyślnie)</option>";
+        foreach (str_getcsv($matches[1], ',', "'", '') as $option) {
+            $selected = $option === $value ? "selected" : "";
+            echo "<option value='" . h($option) . "' $selected>" . h($option) . "</option>";
         }
+        echo "</select>";
+    } elseif (preg_match('/text|json/i', $column['Type'])) {
+        echo "<textarea name='$field' rows='4' $hint>\n" . h($value) . "</textarea>";
+    } else {
+        echo "<input type='text' name='$field' value='" . h($value) . "' $required $hint>";
     }
-    echo "<button type='submit' name='submit_add' style='background-color: #4CAF50; color: white; padding: 10px 20px; border: none; cursor: pointer;'>Dodaj rekord</button>";
-    echo "</form>";
+    echo "<br><br>";
+}
+echo "<button type='submit' name='submit_add' style='background-color: #4CAF50; color: white; padding: 10px 20px; border: none; cursor: pointer;'>Dodaj rekord</button>";
+echo "</form>";
 
-    // Przycisk Anuluj (też POST)
-    echo "<form action='table_view.php' method='POST'>
-            <input type='hidden' name='db_name' value='" . htmlspecialchars($database) . "'>
-            <input type='hidden' name='table' value='" . htmlspecialchars($table) . "'>
-            <button type='submit' style='background-color: #f44336; color: white; padding: 10px 20px; border: none; cursor: pointer;'>Anuluj</button>
-          </form>";
+echo "<form action='table_view.php' method='POST'>
+        <input type='hidden' name='db_name' value='" . h($database) . "'>
+        <input type='hidden' name='table' value='" . h($table) . "'>
+        <button type='submit' style='background-color: #f44336; color: white; padding: 10px 20px; border: none; cursor: pointer;'>Anuluj</button>
+      </form>";
 
-    $conn = null;
-    ?>
-</body>
-</html>
+$conn = null;
+page_end();

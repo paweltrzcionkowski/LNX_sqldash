@@ -1,5 +1,6 @@
 <?php
-require_once 'conn_config.php';
+require_once 'layout.php';
+require_once 'rows.php';
 require_login();
 
 // Pobieramy dane z POST
@@ -10,23 +11,9 @@ $table = $_POST['table'] ?? '';
 if (empty($database) || empty($table)) {
     die("Błąd: Brak nazwy bazy lub tabeli. Wróć do <a href='index.php'>wyboru bazy</a>.");
 }
-?>
-<!DOCTYPE html>
-<html lang="pl">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="favicon.png" type="image/png">
-    <title>LNX_sqlDash | Widok tabeli</title>
-    <link rel="stylesheet" href="style.css">
-</head>
-<body>
-    <div style="text-align:center; margin-bottom:20px;">
-        <form action="logout.php" method="POST" style="display:inline;">
-            <button type="submit">Opuść bazę danych</button>
-        </form>
-    </div>
-    <?php
+
+page_start('Widok tabeli', $database, $table);
+
     // --- LOGIKA PAGINACJI ---
     $limit = 20; // Liczba rekordów na stronę
     $page = isset($_POST['page']) ? (int)$_POST['page'] : 1;
@@ -35,42 +22,39 @@ if (empty($database) || empty($table)) {
 
     $conn = get_db_connection($database);
 
-    // Nazwy tabel/kolumn nie da się bindować jako parametr (ograniczenie SQL) -
-    // usuwamy ewentualne "`", żeby nie dało się wyjść poza nazwę tabeli w zapytaniu
-    $safe_table = str_replace('`', '', $table);
-
     try {
 
     // Pobranie całkowitej liczby rekordów
-    $count_stmt = $conn->query("SELECT COUNT(*) as total FROM `$safe_table`");
+    $count_stmt = $conn->query("SELECT COUNT(*) as total FROM " . qi($table));
     $total_records = $count_stmt->fetch()['total'];
     $total_pages = ceil($total_records / $limit);
 
-    echo "<h1>Dane z tabeli: " . htmlspecialchars($table) . "</h1>";
+    // Widoki pokazujemy tylko do odczytu (nie mają klucza głównego)
+    $view_stmt = $conn->prepare("SELECT COUNT(*) FROM information_schema.VIEWS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?");
+    $view_stmt->execute([$database, $table]);
+    $is_view = (bool)$view_stmt->fetchColumn();
+
+    echo "<h1>" . ($is_view ? "Dane z widoku: " : "Dane z tabeli: ") . htmlspecialchars($table) . "</h1>";
 
     // Menu nawigacyjne / karty i przyciski akcji
     echo "<div class='nav-buttons'>
             <form action='db_view.php' method='POST' style='display:inline;'>
                 <input type='hidden' name='db_name' value='" . htmlspecialchars($database) . "'>
-                <button type='submit' id='back-button'>Powrót do listy tabel</button>
+                <button type='submit' id='back-button'>Powrót do struktury</button>
             </form>
-            <form action='add.php' method='POST' style='display:inline;'>
+            <form action='add.php' method='POST' style='display:" . ($is_view ? "none" : "inline") . ";'>
                 <input type='hidden' name='db_name' value='" . htmlspecialchars($database) . "'>
                 <input type='hidden' name='table' value='" . htmlspecialchars($table) . "'>
                 <button type='submit' id='add-record'>Dodaj nowy rekord</button>
             </form>
           </div>";
 
-    // Ustalamy kolumnę klucza głównego przez SHOW KEYS (bardziej niezawodne niż flagi z PDO)
-    $idColumn = '';
-    $pk_stmt = $conn->query("SHOW KEYS FROM `$safe_table` WHERE Key_name = 'PRIMARY'");
-    $pk_row = $pk_stmt->fetch();
-    if ($pk_row) {
-        $idColumn = $pk_row['Column_name'];
-    }
+    // Klucz rekordu (także wielokolumnowy); sortowanie po nim daje stabilne strony
+    $keys = $is_view ? [] : key_columns($conn, $table, table_columns($conn, $table));
+    $order = $keys ? " ORDER BY " . implode(", ", array_map('qi', $keys)) : "";
 
     // Wyciągamy porcję danych dla aktualnej strony (LIMIT/OFFSET jako parametry bindowane)
-    $stmt = $conn->prepare("SELECT * FROM `$safe_table` LIMIT :limit OFFSET :offset");
+    $stmt = $conn->prepare("SELECT * FROM " . qi($table) . $order . " LIMIT :limit OFFSET :offset");
     $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
     $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
     $stmt->execute();
@@ -82,52 +66,48 @@ if (empty($database) || empty($table)) {
         $fieldNames[] = $meta['name'];
     }
 
-    echo "<table>";
+    echo "<div class='table-scroll'><table>";
     echo "<tr>";
     foreach ($fieldNames as $name) {
         echo "<th>" . htmlspecialchars($name) . "</th>";
     }
-    echo "<th>Akcje</th>";
+    if (!$is_view) echo "<th>Akcje</th>";
     echo "</tr>";
 
     while ($row = $stmt->fetch()) {
         echo "<tr>";
         foreach ($row as $value) {
-            echo "<td>" . htmlspecialchars($value ?? '') . "</td>";
+            echo "<td>" . h($value) . "</td>";
         }
 
-        // Wyznaczenie id rekordu do edycji/usuwania
-        if (!empty($idColumn) && isset($row[$idColumn])) {
-            $col = $idColumn;
-            $id = $row[$idColumn];
-        } else {
-            // Brak wykrytego klucza głównego - używamy pierwszej kolumny (jak w oryginalnej logice)
-            $col = $fieldNames[0] ?? '';
-            $id = reset($row);
+        if ($is_view) {
+            echo "</tr>";
+            continue;
         }
+
+        $ref = row_ref($row, $keys);
 
         echo "<td>
                 <div style='display:flex; gap:5px;'>
                     <form action='edit.php' method='POST'>
                         <input type='hidden' name='db_name' value='" . htmlspecialchars($database) . "'>
                         <input type='hidden' name='table' value='" . htmlspecialchars($table) . "'>
-                        <input type='hidden' name='id' value='" . htmlspecialchars($id) . "'>
-                        <input type='hidden' name='col' value='" . htmlspecialchars($col) . "'>
+                        <input type='hidden' name='row' value='" . h($ref) . "'>
                         <button type='submit'>Edytuj</button>
                     </form>
 
                     <form action='delete.php' method='POST' onsubmit=\"return confirm('Na pewno chcesz usunąć ten rekord?');\">
+                        " . csrf_field() . "
                         <input type='hidden' name='db_name' value='" . htmlspecialchars($database) . "'>
                         <input type='hidden' name='table' value='" . htmlspecialchars($table) . "'>
-                        <input type='hidden' name='id' value='" . htmlspecialchars($id) . "'>
-                        <input type='hidden' name='col' value='" . htmlspecialchars($col) . "'>
+                        <input type='hidden' name='row' value='" . h($ref) . "'>
                         <button type='submit' style='color:red;'>Usuń</button>
                     </form>
                 </div>
               </td>";
         echo "</tr>";
     }
-    echo "</table>";
+    echo "</table></div>";
 
     // --- PASEK NAWIGACJI PAGINACJI ---
     if ($total_pages > 1) {
@@ -147,7 +127,6 @@ if (empty($database) || empty($table)) {
     } catch (PDOException $e) {
         echo "<p style='color:red;'>Błąd zapytania: " . htmlspecialchars($e->getMessage()) . "</p>";
     }
-
     $conn = null;
     ?>
     <script>
@@ -161,5 +140,4 @@ if (empty($database) || empty($table)) {
         }
     });
     </script>
-</body>
-</html>
+<?php page_end(); ?>
